@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>n8n Workflow Auditor — demo</title>
+<style>
+  body{font-family:system-ui,sans-serif;margin:0;background:#0f172a;color:#e2e8f0}
+  main{max-width:880px;margin:0 auto;padding:28px 18px 48px}
+  h1{font-size:28px;margin:0 0 6px} p{color:#94a3b8;line-height:1.55}
+  textarea{width:100%;height:220px;box-sizing:border-box;background:#1e293b;color:#e2e8f0;
+    border:1px solid #334155;border-radius:10px;padding:12px;font-family:ui-monospace,monospace;font-size:13px}
+  button{background:#f97316;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-weight:600;cursor:pointer}
+  button.ghost{background:#1e293b;color:#e2e8f0;border:1px solid #334155}
+  .row{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+  #score{font-size:22px;font-weight:700;margin:18px 0 8px}
+  li{margin:8px 0;line-height:1.5} .error{color:#f87171}.warning{color:#fbbf24}.info{color:#38bdf8}
+  code{background:#1e293b;padding:1px 6px;border-radius:5px}
+</style>
+</head>
+<body>
+<main>
+  <h1>n8n Workflow Auditor</h1>
+  <p>Paste an exported n8n workflow JSON and audit it before it goes live: broken
+     connections, disconnected nodes, open webhooks, hardcoded secrets, cycles.
+     Everything runs locally in your browser — nothing is uploaded.</p>
+  <div class="row">
+    <button id="loadBroken" class="ghost">Load broken demo</button>
+    <button id="loadGood" class="ghost">Load healthy demo</button>
+  </div>
+  <textarea id="input" spellcheck="false" aria-label="Workflow JSON"></textarea>
+  <div class="row"><button id="run">Audit workflow</button></div>
+  <div id="score"></div>
+  <ul id="issues"></ul>
+</main>
+<script src="auditor.js"></script>
+<script>
+  var good = {name:"Demo: morning booking reminders",nodes:[
+    {id:"1",name:"Every morning 9am",type:"n8n-nodes-base.scheduleTrigger",parameters:{}},
+    {id:"2",name:"Fetch today's bookings",type:"n8n-nodes-base.httpRequest",onError:"continueRegularOutput",parameters:{url:"https://example.com/api/bookings"}},
+    {id:"3",name:"Build reminder message",type:"n8n-nodes-base.code",parameters:{}},
+    {id:"4",name:"Send reminder email",type:"n8n-nodes-base.gmail",parameters:{}}],
+    connections:{"Every morning 9am":{main:[[{node:"Fetch today's bookings"}]]},
+      "Fetch today's bookings":{main:[[{node:"Build reminder message"}]]},
+      "Build reminder message":{main:[[{node:"Send reminder email"}]]}}};
+  var broken = {name:"Demo: workflow with problems (fake values)",nodes:[
+    {id:"1",name:"Webhook",type:"n8n-nodes-base.webhook",parameters:{authentication:"none"}},
+    {id:"2",name:"Call CRM",type:"n8n-nodes-base.httpRequest",parameters:{headers:{Authorization:"Bearer EXAMPLEFAKETOKEN123456"}}},
+    {id:"3",name:"Call CRM",type:"n8n-nodes-base.set",parameters:{}},
+    {id:"4",name:"Forgotten node",type:"n8n-nodes-base.code",parameters:{}},
+    {id:"5",name:"Format lead",type:"n8n-nodes-base.set",parameters:{}}],
+    connections:{Webhook:{main:[[{node:"Call CRM"},{node:"Format lead"}]]},
+      "Call CRM":{main:[[{node:"Node that was deleted"}]]}}};
+  var input = document.getElementById("input");
+  function load(obj){ input.value = JSON.stringify(obj, null, 2); audit(); }
+  function audit(){
+    var score = document.getElementById("score"), list = document.getElementById("issues");
+    list.innerHTML = "";
+    var workflow;
+    try { workflow = JSON.parse(input.value); }
+    catch (e) { score.textContent = "That is not valid JSON: " + e.message; return; }
+    var r = WorkflowAuditor.auditWorkflow(workflow);
+    score.textContent = "Score: " + r.score + "/100 (" + r.grade + ") — " +
+      r.counts.error + " errors, " + r.counts.warning + " warnings, " + r.counts.info + " notes";
+    if (!r.issues.length) list.innerHTML = "<li>No issues found. Ship it.</li>";
+    r.issues.forEach(function(i){
+      var li = document.createElement("li");
+      li.innerHTML = "<strong class='" + i.severity + "'>[" + i.severity.toUpperCase() + "]</strong> " +
+        (i.node ? "<code></code> — " : "") + "<span></span><br><em></em>";
+      if (i.node) li.querySelector("code").textContent = i.node;
+      li.querySelector("span").textContent = i.message;
+      li.querySelector("em").textContent = "Fix: " + i.fix;
+      list.appendChild(li);
+    });
+  }
+  document.getElementById("loadGood").onclick = function(){ load(good); };
+  document.getElementById("loadBroken").onclick = function(){ load(broken); };
+  document.getElementById("run").onclick = audit;
+  load(broken);
+</script>
+</body>
+</html>
